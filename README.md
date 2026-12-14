@@ -1,6 +1,6 @@
 # Beat-the-Spire: One HP Enemies
 
-A Slay the Spire 2 mod that gives every enemy 1 max HP: normal fights, elites, bosses,
+A Slay the Spire 2 mod that gives every enemy 1 max HP and at most 1 Block: normal fights, elites, bosses,
 summoned or split-off enemies, and later boss phases. Your own allies are not affected.
 
 ## Build and install
@@ -28,6 +28,35 @@ To turn the mod off, delete or move that `mods/OneHpEnemies` folder.
    game keeps using the `modded` profile, where your progress is.
 5. Co-op: your friend needs Dread unlocked on their own save, and the same mods that
    affect gameplay. Visual and UI mods don't need to match.
+
+## Autopilot
+
+The mod can play solo runs by itself, using the game's built-in AutoSlay player
+(normally only in developer builds). It's off unless `mods/OneHpEnemies/autopilot.txt`
+exists. That file lists character ids, one per line:
+
+```
+SILENT
+DEFECT
+NECROBINDER
+REGENT
+FOOL
+```
+
+While it's on, each launch:
+
+- plays the listed character with the lowest max ascension under 10, at that ascension,
+  so a win raises it by 1, then starts the next run in the same session
+- skips every reward and plays attacks before other cards, to keep runs short
+- runs muted, minimized and at Instant speed, without the game's background FPS cap
+- quits after 10 runs, after a failed run, and once every listed character is at 10
+- writes one line per run to `mods/OneHpEnemies/autopilot-runs.txt`
+
+Warnings:
+
+- It abandons any solo run in progress before it starts (counted as a loss).
+- It leaves the game speed set to Fast and turns tutorial popups off.
+- Remove `autopilot.txt` to play normally again.
 
 ## Notes
 
