@@ -1,10 +1,16 @@
+using System.Reflection;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.AutoSlay;
+using MegaCrit.Sts2.Core.AutoSlay.Handlers.Rooms;
 using MegaCrit.Sts2.Core.AutoSlay.Handlers.Screens;
 using MegaCrit.Sts2.Core.AutoSlay.Helpers;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.RestSite;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.RestSite;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
@@ -80,5 +86,57 @@ public static class AutopilotAttacksFirstPatch
         {
             _checking = false;
         }
+    }
+}
+
+// AutoSlay picks a random rest-site option. Mods can add options that open screens
+// AutoSlay can't handle (the Plague Doctor's Blend opens BlendTrayScreen and hangs the
+// run). Pick the game's own Rest option instead: it needs no screen and is quickest.
+// If Rest isn't available, pick any option from the base game.
+[HarmonyPatch(typeof(RestSiteRoomHandler), nameof(RestSiteRoomHandler.HandleAsync))]
+public static class AutopilotRestSitePatch
+{
+    private const string RoomPath = "/root/Game/RootSceneContainer/Run/RoomContainer/RestSiteRoom";
+
+    public static bool Prefix(Rng random, CancellationToken ct, ref Task __result)
+    {
+        if (!Autopilot.SessionActive)
+        {
+            return true;
+        }
+        __result = HandleRestSite(random, ct);
+        return false;
+    }
+
+    private static async Task HandleRestSite(Rng random, CancellationToken ct)
+    {
+        AutoSlayLog.Action("Waiting for rest site room");
+        Node root = ((SceneTree)Engine.GetMainLoop()).Root;
+        NRestSiteRoom room = await WaitHelper.ForNode<NRestSiteRoom>(root, RoomPath, ct);
+        Assembly gameAssembly = typeof(RestSiteRoomHandler).Assembly;
+        List<NRestSiteButton> buttons = UiHelper.FindAll<NRestSiteButton>(room)
+            .Where(b => b.Option.IsEnabled && b.Option.GetType().Assembly == gameAssembly)
+            .ToList();
+        NRestSiteButton? choice = buttons.FirstOrDefault(b => b.Option is HealRestSiteOption)
+            ?? (buttons.Count > 0 ? random.NextItem(buttons) : null);
+        NProceedButton proceed = room.ProceedButton;
+        if (choice == null)
+        {
+            AutoSlayLog.Warn("Autopilot: no base-game rest site option, proceeding");
+            await UiHelper.Click(proceed);
+            return;
+        }
+        AutoSlayLog.Action("Autopilot selecting rest site option: " + choice.Option.GetType().Name);
+        await UiHelper.Click(choice);
+        await WaitHelper.Until(
+            () => proceed.IsEnabled || (NOverlayStack.Instance?.ScreenCount ?? 0) > 0,
+            ct, TimeSpan.FromSeconds(10L), "Rest site option did not respond");
+        if ((NOverlayStack.Instance?.ScreenCount ?? 0) > 0)
+        {
+            AutoSlayLog.Action("Overlay screen detected, deferring proceed to drain loop");
+            return;
+        }
+        AutoSlayLog.Action("Clicking proceed");
+        await UiHelper.Click(proceed);
     }
 }
