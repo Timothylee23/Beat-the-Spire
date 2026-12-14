@@ -2,7 +2,7 @@
   "id": "OneHpEnemies",
   "name": "One HP Enemies",
   "author": "Timothylee23",
-  "description": "Every enemy has 1 max HP, including summons, bosses and later phases.",
+  "description": "Every enemy has 1 max HP and at most 1 Block, including summons, bosses and later phases.",
   "version": "v1.0.0",
   "min_game_version": "0.115.0",
   "has_pck": false,

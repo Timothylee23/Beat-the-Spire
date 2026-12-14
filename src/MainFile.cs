@@ -53,3 +53,17 @@ public static class SetMaxHpPatch
         }
     }
 }
+
+// Every Block gain (enemy moves, powers like Plated Armor, start-of-combat Block) goes
+// through GainBlockInternal, so cap enemy Block at 1 here.
+[HarmonyPatch(typeof(Creature), nameof(Creature.GainBlockInternal))]
+public static class GainBlockPatch
+{
+    public static void Prefix(Creature __instance, ref decimal amount)
+    {
+        if (MainFile.IsEnemyMonster(__instance))
+        {
+            amount = Math.Min(amount, Math.Max(0m, 1m - __instance.Block));
+        }
+    }
+}
