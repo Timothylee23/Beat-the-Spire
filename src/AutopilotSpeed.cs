@@ -140,3 +140,26 @@ public static class AutopilotRestSitePatch
         await UiHelper.Click(proceed);
     }
 }
+
+// Skip shops: nothing there helps against 1-HP enemies. Leave right away.
+[HarmonyPatch(typeof(ShopRoomHandler), nameof(ShopRoomHandler.HandleAsync))]
+public static class AutopilotSkipShopPatch
+{
+    public static bool Prefix(CancellationToken ct, ref Task __result)
+    {
+        if (!Autopilot.SessionActive)
+        {
+            return true;
+        }
+        __result = LeaveShop(ct);
+        return false;
+    }
+
+    private static async Task LeaveShop(CancellationToken ct)
+    {
+        AutoSlayLog.Action("Waiting for shop room");
+        await WaitHelper.Until(() => NMerchantRoom.Instance?.Visible ?? false, ct, null, "Merchant room not found");
+        AutoSlayLog.Action("Autopilot skipping shop");
+        await UiHelper.Click(NMerchantRoom.Instance!.ProceedButton);
+    }
+}

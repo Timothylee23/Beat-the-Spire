@@ -20,11 +20,12 @@ namespace OneHpEnemies;
 //
 // It only runs when mods/OneHpEnemies/autopilot.txt exists. That file lists character ids,
 // one per line (for example SILENT). Each run plays the listed character with the lowest
-// max ascension that is still under 10, at that max ascension, so a win raises it by 1.
+// max ascension that hasn't yet won at Ascension 10, at that max ascension. A win raises
+// it by 1, and a win at 10 completes the character (the Dread unlock needs that win).
 //
 // After a run, the next one starts from the main menu in the same session. The game quits
 // (and an outside script relaunches it) after a failed run, every RunsPerLaunch runs, and
-// when every listed character is at Ascension 10. Each run adds a line to autopilot-runs.txt.
+// when every listed character has won at Ascension 10. Each run adds a line to autopilot-runs.txt.
 //
 // AutoSlay abandons any solo run in progress before it starts. Progress is saved by the
 // game the normal way at the end of each run.
@@ -59,16 +60,17 @@ public static class Autopilot
             return;
         }
         _started = true;
+        LogDreadCharacters();
         StartNextRun();
     }
 
     private static void StartNextRun()
     {
-        CharacterModel? target = PickTarget(out int ascension);
+        CharacterModel? target = PickTarget(out int ascension) ?? PickExtraRun(out ascension);
         if (target == null)
         {
-            AppendRunLine("AUTOPILOT DONE: every listed character is at Ascension 10.");
-            MainFile.Logger.Info("Autopilot: every listed character is at Ascension 10, quitting.");
+            AppendRunLine("AUTOPILOT DONE: every listed character has won at Ascension 10.");
+            MainFile.Logger.Info("Autopilot: every listed character has won at Ascension 10, quitting.");
             NGame.Instance?.GetTree().Quit();
             return;
         }
@@ -83,6 +85,40 @@ public static class Autopilot
         DisplayServer.WindowSetMode(DisplayServer.WindowMode.Minimized);
         _slayer = new AutoSlayer();
         _slayer.Start(SeedHelper.GetRandomSeed(), null, LogFile);
+    }
+
+    // Dread unlocks when every character in ModelDb.AllCharacters (mods included) has
+    // reached Ascension 10. Log them so a missing one is easy to spot.
+    private static void LogDreadCharacters()
+    {
+        ProgressState progress = SaveManager.Instance.Progress;
+        IEnumerable<string> lines = ModelDb.AllCharacters.Select(c =>
+            $"{c.Id.Entry}=A{progress.GetStatsForCharacter(c.Id)?.MaxAscension.ToString() ?? "none"}");
+        AppendRunLine("Characters counted for Dread: " + string.Join(", ", lines));
+    }
+
+    // Once every listed character is at 10: if autopilot-extra.txt names a character, play it
+    // once more at its max ascension, then delete the file. End-of-run checks such as the
+    // Dread unlock run after every solo run, so this gives them another chance.
+    private static CharacterModel? PickExtraRun(out int ascension)
+    {
+        ascension = 0;
+        string extraFile = Path.Combine(ModDir, "autopilot-extra.txt");
+        if (!File.Exists(extraFile))
+        {
+            return null;
+        }
+        string entry = File.ReadAllText(extraFile).Trim();
+        File.Delete(extraFile);
+        CharacterModel? character = ModelDb.AllCharacters
+            .FirstOrDefault(c => string.Equals(c.Id.Entry, entry, StringComparison.OrdinalIgnoreCase));
+        if (character == null)
+        {
+            MainFile.Logger.Warn($"Autopilot: extra run names unknown character {entry}");
+            return null;
+        }
+        ascension = SaveManager.Instance.Progress.GetOrCreateCharacterStats(character.Id).MaxAscension;
+        return character;
     }
 
     private static CharacterModel? PickTarget(out int ascension)
@@ -109,11 +145,12 @@ public static class Autopilot
                 MainFile.Logger.Warn($"Autopilot: no character with id {entry}");
                 continue;
             }
-            int maxAscension = progress.GetOrCreateCharacterStats(character.Id).MaxAscension;
-            if (maxAscension < 10 && maxAscension < lowest)
+            // Done once the character has won at Ascension 10 (what the Dread unlock checks).
+            CharacterStats stats = progress.GetOrCreateCharacterStats(character.Id);
+            if (stats.HighestAscensionWon < 10 && stats.MaxAscension < lowest)
             {
                 target = character;
-                lowest = maxAscension;
+                lowest = stats.MaxAscension;
             }
         }
         ascension = target == null ? 0 : lowest;
